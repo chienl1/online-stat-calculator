@@ -1,0 +1,291 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Statistical Visualizer</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 800px;
+            margin: auto;
+        }
+        input, button {
+            padding: 8px;
+            margin: 5px;
+            font-size: 16px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: center;
+        }
+        th {
+            background-color: #f2f2f2;
+        }
+        canvas {
+            margin-bottom: 40px;
+        }
+        #error {
+            color: red;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <h2>Statistical Visualizer</h2>
+    <p>Enter up to 20 frequencies for classes 1 to 20, separated by commas (e.g., 12,18,26,6):</p>
+    <input type="text" id="freqInput" placeholder="Enter frequencies" style="width: 100%;">
+    <button onclick="generateStats()">Generate</button>
+    <div id="error"></div>
+
+    <h2>Frequency Table</h2>
+    <table id="freqTable">
+        <tr>
+            <th>Class</th>
+            <th>Frequency</th>
+            <th>Cumulative Frequency</th>
+            <th>Relative Frequency</th>
+            <th>Relative Frequency %</th>
+            <th>Cumulative Relative Frequency</th>
+            <th>Cumulative Relative Frequency %</th>
+        </tr>
+    </table>
+
+    <h2>Histogram</h2>
+    <canvas id="histogramChart" width="400" height="200"></canvas>
+
+    <h2>Frequency Polygon</h2>
+    <canvas id="polygonChart" width="400" height="200"></canvas>
+
+    <h2>Bar Chart</h2>
+    <canvas id="barChart" width="400" height="200"></canvas>
+
+    <h2>Pie Chart</h2>
+    <canvas id="pieChart" width="400" height="200"></canvas>
+
+    <script>
+        // Register the datalabels plugin
+        Chart.register(ChartDataLabels);
+
+        let histogramChart, polygonChart, barChart, pieChart;
+
+        function generateStats() {
+            // Clear previous error
+            document.getElementById('error').innerHTML = '';
+
+            // Get input and validate
+            const input = document.getElementById('freqInput').value;
+            const frequencies = input.split(',').map(Number).filter(n => !isNaN(n) && n >= 0);
+            if (frequencies.length === 0 || frequencies.length > 20) {
+                document.getElementById('error').innerHTML = 'Please enter 1 to 20 valid non-negative numbers.';
+                return;
+            }
+
+            // Define classes based on input length
+            const classes = Array.from({ length: frequencies.length }, (_, i) => (i + 1).toString());
+
+            // Calculate cumulative frequencies
+            const cumFrequencies = [];
+            let sum = 0;
+            frequencies.forEach(freq => {
+                sum += freq;
+                cumFrequencies.push(sum);
+            });
+
+            // Calculate total frequency
+            const totalFreq = frequencies.reduce((sum, freq) => sum + freq, 0);
+            if (totalFreq === 0) {
+                document.getElementById('error').innerHTML = 'Total frequency cannot be zero.';
+                return;
+            }
+
+            // Calculate relative frequencies
+            const relFrequencies = frequencies.map(freq => freq / totalFreq);
+            const relFreqPercents = relFrequencies.map(rf => (rf * 100).toFixed(2));
+
+            // Calculate cumulative relative frequencies
+            const cumRelFrequencies = cumFrequencies.map(cum => cum / totalFreq);
+            const cumRelFreqPercents = cumRelFrequencies.map(crf => (crf * 100).toFixed(2) + '%');
+
+            // Populate Frequency Table
+            const table = document.getElementById('freqTable');
+            while (table.rows.length > 1) table.deleteRow(1); // Clear previous rows
+            classes.forEach((cls, index) => {
+                const row = table.insertRow();
+                row.insertCell(0).textContent = cls;
+                row.insertCell(1).textContent = frequencies[index];
+                row.insertCell(2).textContent = cumFrequencies[index];
+                row.insertCell(3).textContent = relFrequencies[index].toFixed(4);
+                row.insertCell(4).textContent = relFreqPercents[index] + '%';
+                row.insertCell(5).textContent = cumRelFrequencies[index].toFixed(4);
+                row.insertCell(6).textContent = cumRelFreqPercents[index];
+            });
+
+            // Destroy existing charts to prevent overlap
+            if (histogramChart) histogramChart.destroy();
+            if (polygonChart) polygonChart.destroy();
+            if (barChart) barChart.destroy();
+            if (pieChart) pieChart.destroy();
+
+            // Generate colors dynamically for up to 20 classes
+            const colors = Array.from({ length: frequencies.length }, (_, i) => {
+                const hue = (i * 360 / frequencies.length) % 360;
+                return `hsla(${hue}, 70%, 50%, 0.2)`;
+            });
+            const borderColors = colors.map(color => color.replace('0.2', '1'));
+
+            // Histogram
+            const histogramCtx = document.getElementById('histogramChart').getContext('2d');
+            histogramChart = new Chart(histogramCtx, {
+                type: 'bar',
+                data: {
+                    labels: classes,
+                    datasets: [{
+                        label: 'Frequency',
+                        data: frequencies,
+                        backgroundColor: colors,
+                        borderColor: borderColors,
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    plugins: {
+                        legend: {
+                            display: false
+                        }
+                    },
+                    scales: { y: { beginAtZero: true } },
+                    barPercentage: 1.0,
+                    categoryPercentage: 1.0
+                }
+            });
+
+            // Frequency Polygon
+            const polygonCtx = document.getElementById('polygonChart').getContext('2d');
+            polygonChart = new Chart(polygonCtx, {
+                type: 'line',
+                data: {
+                    labels: classes,
+                    datasets: [{
+                        label: 'Frequency',
+                        data: frequencies,
+                        fill: false,
+                        borderColor: 'rgba(153, 102, 255, 1)',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    plugins: {
+                        legend: {
+                            display: false
+                        }
+                    },
+                    scales: { y: { beginAtZero: true } }
+                }
+            });
+
+            // Bar Chart
+            const barCtx = document.getElementById('barChart').getContext('2d');
+            barChart = new Chart(barCtx, {
+                type: 'bar',
+                data: {
+                    labels: classes,
+                    datasets: [{
+                        label: 'Frequency',
+                        data: frequencies,
+                        backgroundColor: colors,
+                        borderColor: borderColors,
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    plugins: {
+                        legend: {
+                            display: false
+                        }
+                    },
+                    scales: { y: { beginAtZero: true } }
+                }
+            });
+
+            // Pie Chart (Relative Frequency % inside slices)
+            const pieCtx = document.getElementById('pieChart').getContext('2d');
+            pieChart = new Chart(pieCtx, {
+                type: 'pie',
+                data: {
+                    labels: classes.map(cls => `Class ${cls}`),
+                    datasets: [{
+                        data: relFreqPercents,
+                        backgroundColor: colors,
+                        borderColor: borderColors,
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    plugins: {
+                        datalabels: {
+                            formatter: (value) => `${value}%`,
+                            color: '#000',
+                            font: { weight: 'bold' },
+                            anchor: 'center',
+                            align: 'center'
+                        },
+                        legend: {
+                            display: true,
+                            position: 'right'
+                        }
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
